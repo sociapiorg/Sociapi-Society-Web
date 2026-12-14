@@ -295,7 +295,7 @@ function ContactForm() {
     setErrors({}); setStatus("sending");
     try {
       const payload = Object.fromEntries(data.entries());
-      const response = await fetch("/api/form-submit", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ ...payload, formType: "contact", turnstileToken }) });
+      const response = await fetch("/api/secure-form-submission", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ ...payload, formType: "contact", turnstileToken }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Submission failed");
       localStorage.setItem("sociapi-contact-signature", signature); localStorage.setItem("sociapi-contact-time", String(Date.now())); form.reset(); setMessageWords(0); setTurnstileToken(""); setStatus("success");

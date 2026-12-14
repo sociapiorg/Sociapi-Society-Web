@@ -24,7 +24,7 @@ export default function PartnerInquiryForm() {
 
     try {
       const payload = Object.fromEntries(data.entries());
-      const response = await fetch("/api/form-submit", {
+      const response = await fetch("/api/secure-form-submission", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ ...payload, formType: "partner", turnstileToken: token })
