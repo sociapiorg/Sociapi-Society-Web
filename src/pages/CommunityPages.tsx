@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { PageHero, Container, Button } from "../components/ui";
 import { faqs, facebookReviews, galleryGroups, pastMembers, reviews, services } from "../data/secondary";
 import { links, people } from "../data/site";
+import TurnstileWidget from "../components/TurnstileWidget";
 
 import { designProjects, labProjects } from '../data/projects';
 import { ResponsiveImage } from "../components/ResponsiveImage";
@@ -270,7 +271,7 @@ function validateContact(data: FormData): ContactErrors {
   const message = String(data.get("message") || "").trim();
   const errors: ContactErrors = {};
   if (name.length < 4 || name.split(" ").length < 2 || fakeWords.test(name) || /^(.)\1+$/i.test(name.replace(/\s/g, ""))) errors.name = "Enter your real first and last name.";
-  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@gmail\.com$/i.test(email) || fakeWords.test(email.split("@")[0])) errors.email = "Use your real Gmail address. Test, example, and university addresses are not accepted.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(email) || fakeWords.test(email.split("@")[0])) errors.email = "Enter a valid email address. Test and example addresses are not accepted.";
   if (!validPakistanPhone(phone)) errors.phone = "Enter a valid Pakistani mobile number, such as 03XX XXXXXXX. Repeated or counting numbers are not accepted.";
   const messageWords = message ? message.split(/\s+/).length : 0;
   if (message.length < 15) errors.message = "Please write a genuine message of at least 15 characters.";
@@ -281,6 +282,8 @@ function ContactForm() {
   const [errors, setErrors] = useState<ContactErrors>({});
   const [status, setStatus] = useState<"idle" | "sending" | "success">("idle");
   const [messageWords, setMessageWords] = useState(0);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form);
     if (String(data.get("_honey") || "")) return;
@@ -288,15 +291,18 @@ function ContactForm() {
     const signature = [data.get("email"), data.get("phone"), data.get("message")].join("|").toLowerCase();
     const elapsed = Date.now() - Number(localStorage.getItem("sociapi-contact-time") || 0);
     if (elapsed < 60000 || (signature === localStorage.getItem("sociapi-contact-signature") && elapsed < 600000)) { setErrors({ form: "A message was recently submitted from this browser. Please wait before sending another." }); return; }
+    if (!turnstileToken) { setErrors({ form: "Please complete the security verification before sending." }); return; }
     setErrors({}); setStatus("sending");
     try {
-      const response = await fetch("https://formsubmit.co/ajax/sociapisociety@gmail.com", { method: "POST", body: data, headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error("Submission failed");
-      localStorage.setItem("sociapi-contact-signature", signature); localStorage.setItem("sociapi-contact-time", String(Date.now())); form.reset(); setMessageWords(0); setStatus("success");
-    } catch { setStatus("idle"); setErrors({ form: "We could not send your message right now. Please try again or email sociapisociety@gmail.com." }); }
+      const payload = Object.fromEntries(data.entries());
+      const response = await fetch("/api/form-submit", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ ...payload, formType: "contact", turnstileToken }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Submission failed");
+      localStorage.setItem("sociapi-contact-signature", signature); localStorage.setItem("sociapi-contact-time", String(Date.now())); form.reset(); setMessageWords(0); setTurnstileToken(""); setStatus("success");
+    } catch (error) { setStatus("idle"); setTurnstileToken(""); setTurnstileReset(reset => reset + 1); setErrors({ form: error instanceof Error ? error.message : "We could not send your message right now. Please try again or email sociapisociety@gmail.com." }); }
   }
   if (status === "success") return <div className="contact-thanks" role="status"><span>✓</span><h2>Thank you.</h2><p>Your form has been submitted. The Sociapi team will review your message and contact you if a response is needed.</p><button className="button" type="button" onClick={() => setStatus("idle")}>Send another message</button></div>;
-  return <form onSubmit={submit} noValidate><input type="hidden" name="_subject" value="Contact inquiry from Sociapi website" /><label className="form-honey" aria-hidden="true">Leave this field empty<input name="_honey" tabIndex={-1} autoComplete="off" /></label><label>Name<input required name="name" autoComplete="name" aria-invalid={!!errors.name} />{errors.name && <small className="field-error">{errors.name}</small>}</label><label>Email<input required type="email" name="email" inputMode="email" autoComplete="email" placeholder="name@gmail.com" aria-invalid={!!errors.email} />{errors.email && <small className="field-error">{errors.email}</small>}</label><label>Phone<input required name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="03XX XXXXXXX" aria-invalid={!!errors.phone} />{errors.phone && <small className="field-error">{errors.phone}</small>}</label><label>Topic<select name="type"><option>General inquiry</option><option>Campus chapter</option><option>Events</option><option>Technical support</option><option>Services</option></select></label><label className="full">Message<textarea required name="message" minLength={15} aria-invalid={!!errors.message || messageWords > 300} onChange={event => setMessageWords(event.target.value.trim() ? event.target.value.trim().split(/\s+/).length : 0)} /><span className={`word-counter${messageWords > 300 ? " over-limit" : ""}`} aria-live="polite">{messageWords} / 300 words</span>{errors.message && <small className="field-error">{errors.message}</small>}</label><button className="button" disabled={status === "sending"}>{status === "sending" ? "Sending…" : "Send message"}</button>{errors.form ? <p className="form-error" role="alert">{errors.form}</p> : <p>Use a real name, Gmail address, and active Pakistani mobile number.</p>}</form>;
+  return <form onSubmit={submit} noValidate><input type="hidden" name="_subject" value="Contact inquiry from Sociapi website" /><label className="form-honey" aria-hidden="true">Leave this field empty<input name="_honey" tabIndex={-1} autoComplete="off" /></label><label>Name<input required name="name" autoComplete="name" aria-invalid={!!errors.name} />{errors.name && <small className="field-error">{errors.name}</small>}</label><label>Email<input required type="email" name="email" inputMode="email" autoComplete="email" placeholder="name@example.com" aria-invalid={!!errors.email} />{errors.email && <small className="field-error">{errors.email}</small>}</label><label>Phone<input required name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="03XX XXXXXXX" aria-invalid={!!errors.phone} />{errors.phone && <small className="field-error">{errors.phone}</small>}</label><label>Topic<select name="type"><option>General inquiry</option><option>Campus chapter</option><option>Events</option><option>Technical support</option><option>Services</option></select></label><label className="full">Message<textarea required name="message" minLength={15} aria-invalid={!!errors.message || messageWords > 300} onChange={event => setMessageWords(event.target.value.trim() ? event.target.value.trim().split(/\s+/).length : 0)} /><span className={`word-counter${messageWords > 300 ? " over-limit" : ""}`} aria-live="polite">{messageWords} / 300 words</span>{errors.message && <small className="field-error">{errors.message}</small>}</label><div className="full"><TurnstileWidget resetKey={turnstileReset} onVerify={setTurnstileToken} onExpire={() => setTurnstileToken("")} onError={() => setTurnstileToken("")} /></div><button className="button" disabled={status === "sending" || !turnstileToken}>{status === "sending" ? "Sending…" : "Send message"}</button>{errors.form ? <p className="form-error" role="alert">{errors.form}</p> : <p>Use a real name and active Pakistani mobile number.</p>}</form>;
 }
 
 export function HomeTeasers() {
