@@ -1,5 +1,3 @@
-import { supabase } from "../lib/supabase";
-
 export type OrderLineItem = {
   name: string;
   gender: string;
@@ -29,54 +27,16 @@ export type CreateOrderResult = {
   order_number: string;
 };
 
-const generateOrderNumber = (): string => {
-  const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
-  return `SOC-${Date.now()}-${suffix}`;
-};
-
 export class OrderService {
-  private getClient() {
-    if (!supabase) {
-      throw new Error("Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment.");
-    }
-    return supabase;
-  }
-
-  async createOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
-    const client = this.getClient();
-    const orderNumber = generateOrderNumber();
-
-    const insertPayload = {
-      customer_name: input.customer_name,
-      phone: input.phone,
-      email: input.email ?? null,
-      country: input.country,
-      province: input.province,
-      city: input.city,
-      address: input.address,
-      postal_code: input.postal_code,
-      landmark: input.landmark ?? null,
-      cart_items: JSON.stringify(input.cart_items),
-      subtotal: input.subtotal,
-      delivery: input.delivery,
-      total: input.total,
-      order_number: orderNumber,
-      status: "Pending",
-      created_at: new Date().toISOString(),
-    };
-
-    const { error } = await client
-      .from("orders")
-      .insert(insertPayload);
-
-    if (error) {
-      throw new Error(`Failed to save order: ${error.message}`);
-    }
-
-    return {
-      id: orderNumber,
-      order_number: orderNumber,
-    };
+  async createOrder(input: CreateOrderInput, turnstileToken: string): Promise<CreateOrderResult> {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ ...input, turnstileToken })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "The order could not be saved.");
+    return { id: result.id || result.order_number, order_number: result.order_number };
   }
 }
 

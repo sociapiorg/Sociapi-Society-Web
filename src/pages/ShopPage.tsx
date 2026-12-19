@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Container } from "../components/ui";
 import { products, type Product } from "../data/secondary";
 import { orderService, type CreateOrderInput } from "../services/orders";
+import TurnstileWidget from "../components/TurnstileWidget";
 
 type CartItem = { id: string; name: string; size: string; qty: number; price: number; image: string; gender: string };
 
@@ -56,18 +57,22 @@ function Checkout({ cart, subtotal, delivery, total, close, done }: { cart: Cart
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError("");
+    event.preventDefault();
+    if (!turnstileToken) { setError("Please complete the security verification before placing your order."); return; }
+    setBusy(true); setError("");
     const data = new FormData(event.currentTarget);
     const payload: CreateOrderInput = { customer_name: String(data.get("name") || ""), phone: String(data.get("phone") || ""), email: String(data.get("email") || "") || null, country: "Pakistan", province: String(data.get("province") || ""), city: String(data.get("city") || ""), address: String(data.get("address") || ""), postal_code: String(data.get("postal") || ""), landmark: String(data.get("landmark") || "") || null, cart_items: cart.map(item => ({ name: item.name, gender: item.gender, size: item.size, quantity: item.qty, unit_price: item.price })), subtotal, delivery, total };
-    try { const result = await orderService.createOrder(payload); setSuccess(`Order ${result.order_number} placed successfully.`); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : "The order could not be saved."); }
+    try { const result = await orderService.createOrder(payload, turnstileToken); setSuccess(`Order ${result.order_number} placed successfully.`); }
+    catch (caught) { setTurnstileToken(""); setTurnstileReset(value => value + 1); setError(caught instanceof Error ? caught.message : "The order could not be saved."); }
     finally { setBusy(false); }
   }
   return <div className="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title"><div><button className="modal-close" onClick={close} aria-label="Close checkout">×</button><h2 id="checkout-title">Delivery details</h2>
     {success ? <div className="order-success"><h3>Thank you.</h3><p>{success}</p><button className="button" onClick={done}>Close</button></div> : <form onSubmit={submit}>
       <label>Full name<input required name="name" autoComplete="name" /></label><label>Phone<input required name="phone" autoComplete="tel" /></label><label>Email<input name="email" type="email" /></label><label>Province<input name="province" /></label><label>City<input required name="city" /></label><label>Postal code<input name="postal" /></label>
-      <label className="full">Complete address<textarea required name="address" /></label><label className="full">Landmark<input name="landmark" /></label>{error && <p className="order-error">{error}</p>}<div className="checkout-total">Total <b>Rs. {total.toLocaleString("en-US")}</b></div><button className="button" disabled={busy}>{busy ? "Saving order…" : "Place order"}</button><small>Orders are saved to the existing Sociapi Supabase order system.</small>
+      <label className="full">Complete address<textarea required name="address" /></label><label className="full">Landmark<input name="landmark" /></label><div className="full"><TurnstileWidget resetKey={turnstileReset} action="sociapi-shop" onVerify={setTurnstileToken} onExpire={() => setTurnstileToken("")} onError={() => setTurnstileToken("")} /></div>{error && <p className="order-error">{error}</p>}<div className="checkout-total">Total <b>Rs. {total.toLocaleString("en-US")}</b></div><button className="button" disabled={busy || !turnstileToken}>{busy ? "Saving order…" : "Place order"}</button><small>Orders are saved to the existing Sociapi Supabase order system.</small>
     </form>}
   </div></div>;
 }
